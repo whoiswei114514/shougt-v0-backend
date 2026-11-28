@@ -160,7 +160,7 @@ webauthn_origins:
 csrf_trusted_origins:
   - "https://shouguatian.com"
   - "https://www.shouguatian.com"
-console_url: "https://privileged.shouguatian.com:18443"
+console_url: "https://privileged.shouguatian.com:55555"
 email_provider: resend
 resend_api_url: "https://api.resend.com/emails"
 email_timeout: 15
