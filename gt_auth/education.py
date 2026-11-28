@@ -91,18 +91,18 @@ def send_email_code(email, purpose, request, *, user=None, binding=""):
         code = f"{secrets.randbelow(1000000):06d}"
     challenge = EmailChallenge.objects.create(
         user=user, email=email, purpose=purpose, binding=str(binding), code_hash="",
-        ip_hash=ip_hash, expires_at=now + timedelta(minutes=10),
+        ip_hash=ip_hash, expires_at=now + timedelta(minutes=30),
     )
     challenge.code_hash = digest(f"{challenge.id}:{code}")
     challenge.save(update_fields=["code_hash"])
     try:
-        send_mail("shou瓜田 · 邮箱验证码", f"您的验证码为 {code}，10 分钟内有效。请勿转发。\n如非本人操作，请忽略本邮件。",
+        send_mail("shou瓜田 · 邮箱验证码", f"您的验证码为 {code}，30 分钟内有效。请勿转发。\n如非本人操作，请忽略本邮件。",
                   settings.DEFAULT_FROM_EMAIL, [email], fail_silently=False)
     except Exception:
         challenge.consumed_at = now
         challenge.save(update_fields=["consumed_at"])
         raise ValidationError("邮件暂时无法发送，请稍后重试")
-    return {"challenge_id": str(challenge.id), "expires_in": 600, "resend_after": 60}
+    return {"challenge_id": str(challenge.id), "expires_in": 1800, "resend_after": 60}
 
 
 def consume_email_code(challenge_id, code, purpose, *, user=None, email=None, binding=""):

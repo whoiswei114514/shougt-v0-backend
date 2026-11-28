@@ -75,10 +75,6 @@ def require_account_factor(request, *, password=None):
 
 
 def factor_ticket(user, *, key=None, kind="key", remember=False):
-    row = webauthn.issue_challenge("login_factor", {
-        "kind": kind, "key_id": key.pk if key else None,
-        "remember": remember, "version": user.version,
-    }, user)
     methods = []
     if kind == "enrollment" or user.email_verified_at:
         methods.append("email")
@@ -89,6 +85,10 @@ def factor_ticket(user, *, key=None, kind="key", remember=False):
     if key and any(webauthn.external_security_key(other) for other in
                    user.security_keys.filter(revoked_at__isnull=True).exclude(pk=key.pk)):
         methods.append("security_key")
+    row = webauthn.issue_challenge("login_factor", {
+        "kind": kind, "key_id": key.pk if key else None,
+        "remember": remember, "version": user.version,
+    }, user, seconds=1800 if "email" in methods else 300)
     return Response({"factor_required": True, "ticket": str(row.pk), "methods": methods,
                      "enrollment": kind == "enrollment", "needs_email": kind == "enrollment" and not bool(user.email_verified_at)})
 

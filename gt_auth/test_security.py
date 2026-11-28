@@ -101,9 +101,33 @@ class SecurityTests(TestCase):
 
     def test_email_expiration_and_address_binding(self):
         data = send_email_code("new@st.shou.edu.cn", "register", self.request)
+        self.assertEqual(data["expires_in"], 1800)
+        self.assertIn("30 分钟内有效", mail.outbox[-1].body)
+        row = EmailChallenge.objects.get(pk=data["challenge_id"])
+        lifetime = row.expires_at - row.created_at
+        self.assertGreaterEqual(lifetime, timedelta(minutes=29))
+        self.assertLessEqual(lifetime, timedelta(minutes=30, seconds=5))
         with self.assertRaises(ValidationError): consume_email_code(data["challenge_id"], self.code(), "register", email="other@st.shou.edu.cn")
         EmailChallenge.objects.filter(pk=data["challenge_id"]).update(expires_at=timezone.now()-timedelta(seconds=1))
         with self.assertRaises(ValidationError): consume_email_code(data["challenge_id"], self.code(), "register")
+
+    def test_factor_ticket_ttl_matches_email_availability(self):
+        from .security_views import factor_ticket
+
+        unverified, _ = make_user(username="unverified_mgr", roles=("super_admin",), verified=False)
+        before_enroll = timezone.now()
+        enroll_resp = factor_ticket(unverified, kind="enrollment")
+        self.assertIn("email", enroll_resp.data["methods"])
+        enroll_row = SecurityChallenge.objects.get(pk=enroll_resp.data["ticket"])
+        self.assertGreaterEqual(enroll_row.expires_at - before_enroll, timedelta(minutes=29))
+        self.assertLessEqual(enroll_row.expires_at - before_enroll, timedelta(minutes=30, seconds=5))
+
+        before_key = timezone.now()
+        key_resp = factor_ticket(unverified, kind="key")
+        self.assertNotIn("email", key_resp.data["methods"])
+        key_row = SecurityChallenge.objects.get(pk=key_resp.data["ticket"])
+        self.assertGreaterEqual(key_row.expires_at - before_key, timedelta(minutes=4))
+        self.assertLessEqual(key_row.expires_at - before_key, timedelta(minutes=5, seconds=5))
 
     def test_registration_verifies_email_and_cannot_assign_roles(self):
         response = self.client.post("/security/register-code/", {"email": "new@st.shou.edu.cn"})
