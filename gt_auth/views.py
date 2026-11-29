@@ -86,6 +86,7 @@ def make_user_response(user, login=False, remember_me=False):
     )
     permissions = {key: User.has_permission(user, key) for key in ROLE_LABELS}
     today_record = CoinRecord.objects.filter(user=user, date=date.today()).first()
+    security = security_summary(user, session)
     return Response({
         "msg": "ok", "authorization": get_authorization(user) if login else None,
         "user": UserDetailReadSerializer(user).data, "quota": QuotaSerializer(user.quota).data,
@@ -94,7 +95,7 @@ def make_user_response(user, login=False, remember_me=False):
         "roles": RoleBriefSelfSerializer(roles, many=True, context={"safe": True}).data,
         "captcha_required": settings.HCCAPTCHA_REQUIRED,
         "captcha_expire_time": cache.get(f"captcha_valid:{user.id}") or 0,
-        "security": security_summary(user, session), "watermark_id": watermark_id(session),
+        "security": security, "watermark_id": watermark_id(session) if security["admin_access"] else "",
     })
 
 
