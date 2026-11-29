@@ -17,6 +17,7 @@ from gt.permissions import HasPermission, HasPermissionOrReadOnly
 from .models import Report, ReportStatusChoice, ReportContentTypeChoice
 from .guards import protect_user, protect_role, reject_global_reader
 from .audit import record
+from .watermark_layers import split_fields, split_text_two_layers
 from .serializers import (
     ReportCreateSerializer,
     ReportSerializer,
@@ -133,6 +134,20 @@ class UserAdminViewset(GenericViewSet, UpdateModelMixin, ListModelMixin):
     search_fields = ["real_name", "^username", "^student_id"]
     ordering_fields = ["id", "username", "real_name", "student_id", "date_joined", "is_active", "banned_until"]
 
+    @staticmethod
+    def _attach_user_layers(payload):
+        if isinstance(payload, dict) and payload.get("id") is not None:
+            payload["_wm_layers"] = split_fields(payload, ("username", "real_name", "student_id", "email"))
+        return payload
+
+    def list(self, request, *args, **kwargs):
+        response = super().list(request, *args, **kwargs)
+        rows = response.data.get("results") if isinstance(response.data, dict) else response.data
+        if isinstance(rows, list):
+            for item in rows:
+                self._attach_user_layers(item)
+        return response
+
     def create(self, request, *args, **kwargs):
         reject_global_reader(request.user)
         from .user_creation import create_user
@@ -144,7 +159,7 @@ class UserAdminViewset(GenericViewSet, UpdateModelMixin, ListModelMixin):
         return Response({
             "msg": "ok",
             "authorization": None,
-            "user": UserDetailReadSerializer(target).data,
+            "user": self._attach_user_layers(UserDetailReadSerializer(target).data),
             "quota": QuotaSerializer(target.quota).data,
             "permission": permissions,
             "assigned_roles": sorted(assigned_roles(target.permission)),
@@ -257,6 +272,49 @@ class RoleAdminViewset(
                 session=getattr(self.request, "security_session", None),
             )
 
+    @staticmethod
+    def _owner_label(user_info):
+        if not isinstance(user_info, dict):
+            return ""
+        return f"{user_info.get('real_name', '')}({user_info.get('username', '')})"
+
+    def _attach_role_layers(self, item, *, detail=False):
+        if not isinstance(item, dict):
+            return item
+        fields = {}
+        if item.get("name"):
+            fields["name"] = item["name"]
+        owner = self._owner_label(item.get("user_info"))
+        if owner:
+            fields["owner"] = owner
+        if detail and item.get("description"):
+            fields["description"] = item["description"]
+        layers = split_fields(fields, tuple(fields))
+        if detail:
+            for key, attr in (("member_layers", "members"), ("admin_layers", "admins")):
+                entries = {}
+                for u in item.get(attr) or []:
+                    if isinstance(u, dict) and u.get("id") is not None:
+                        entries[str(u["id"])] = split_text_two_layers(f"{u.get('real_name', '')}({u.get('username', '')})")
+                if entries:
+                    layers[key] = entries
+        if layers:
+            item["_wm_layers"] = layers
+        return item
+
+    def list(self, request, *args, **kwargs):
+        response = super().list(request, *args, **kwargs)
+        rows = response.data.get("results") if isinstance(response.data, dict) else response.data
+        if isinstance(rows, list):
+            for item in rows:
+                self._attach_role_layers(item, detail=False)
+        return response
+
+    def retrieve(self, request, *args, **kwargs):
+        response = super().retrieve(request, *args, **kwargs)
+        self._attach_role_layers(response.data, detail=True)
+        return response
+
     def get_serializer_class(self):
         if self.action == "retrieve":
             return RoleFullSerializer
@@ -341,7 +399,17 @@ class PostAdminViewset(GenericViewSet, ListModelMixin, RetrieveModelMixin):
             raise PermissionDenied("你没有查看该帖子信息的权限")
         version = get_object_or_404(PostVersion, version=version_id, post=post)
         serializer = PostVersionSerializer(version, context=self.get_serializer_context())
-        return Response(serializer.data)
+        data = dict(serializer.data)
+        if User.has_permission(user, "admin_forum"):
+            extra = {}
+            if data.get("title"):
+                extra["title"] = data["title"]
+            creator = data.get("user")
+            if isinstance(creator, dict):
+                extra["creator"] = f"{creator.get('real_name', '')}({creator.get('username', '')})"
+            if extra:
+                data["_wm_layers"] = split_fields(extra, tuple(extra))
+        return Response(data)
 
     @action(detail=True, methods=["post"], url_path="pin",
             permission_classes=[IsAuthenticated, HasPermission("admin_forum")])

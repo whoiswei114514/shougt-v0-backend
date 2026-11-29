@@ -688,9 +688,10 @@ class ConsoleIntegrationTests(TestCase):
         User.objects.filter(pk=target.pk).update(mobile='13800138000')
         self.action('browse_access', {'window_minutes': 3})
         listed = self.service.browse(self.token, self.cert, self.csrf, 'list_users', {'search': ''})
-        allowed_keys = {'id', 'username', 'real_name', 'student_id', 'roles', 'verified', 'active', 'is_active', 'banned_until'}
+        allowed_keys = {'id', 'username', 'real_name', 'student_id', 'roles', 'verified', 'active', 'is_active', 'banned_until', '_wm_layers'}
         for item in listed['users']:
             self.assertEqual(set(item), allowed_keys)
+            self.assertTrue(set(item['_wm_layers']) <= {'real_name', 'username', 'student_id'})
             for pii in ('email', 'mobile', 'password', 'admin_suspended_until', 'security_key_exempt_until', 'privileged_expires_at'):
                 self.assertNotIn(pii, item)
         self.assertNotIn('13800138000', json.dumps(listed))
@@ -712,6 +713,7 @@ class ConsoleIntegrationTests(TestCase):
             admin_list = self.service.browse(self.token, self.cert, self.csrf, 'list_users', {'search': ''})
             for item in admin_list['users']:
                 self.assertEqual(set(item), allowed_keys)
+                self.assertTrue(set(item['_wm_layers']) <= {'real_name', 'username', 'student_id'})
             for forbidden, payload in (
                 ('user_detail', {'user_id': target.pk}),
                 ('list_certificates', {'user_id': target.pk}),

@@ -212,6 +212,32 @@ class SecurityViewset(GenericViewSet):
         response["Cache-Control"] = "no-store, private"
         return response
 
+    @action(detail=False, methods=["post"], url_path="watermark-tamper", throttle_classes=[])
+    def watermark_tamper(self, request):
+        if (not request.user.is_management or
+                not admin_access_allowed(request.user, request.security_session)):
+            raise PermissionDenied("仅允许当前管理会话上报水印异常")
+        raw_reasons = request.data.get("reasons")
+        reasons = []
+        if isinstance(raw_reasons, list):
+            for item in raw_reasons[:8]:
+                if isinstance(item, str) and item.strip():
+                    reasons.append(item.strip()[:64])
+        if not reasons:
+            reasons = ["unknown"]
+        raw_path = request.data.get("path", "")
+        path = raw_path.strip()[:200] if isinstance(raw_path, str) else ""
+        key_digest = hashlib.sha256(",".join(sorted(reasons)).encode()).hexdigest()[:16]
+        cache_key = f"wm_tamper:{request.security_session.pk}:{key_digest}"
+        if cache.add(cache_key, 1, timeout=60):
+            record(
+                request.user,
+                "watermark_layer_tampered",
+                details={"reasons": reasons, "path": path},
+                session=request.security_session,
+            )
+        return Response({"ok": True})
+
     @action(detail=False, methods=["get"], permission_classes=[AllowAny])
     def config(self, request):
         contact = SiteSecuritySetting.objects.filter(pk="material_review_contact").first()
