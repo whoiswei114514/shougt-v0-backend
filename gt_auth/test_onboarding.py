@@ -29,7 +29,17 @@ class AdminOnboardingTests(TestCase):
         self.assertFalse(admin_access_allowed(self.user,self.session))
         self.assertEqual(self.api.get('/admin/post/').status_code,403)
         self.assertEqual(self.api.post('/security/console-begin/',{},format='json').status_code,403)
-        result=self.finish();self.assertEqual(result.status_code,200,result.data)
+        options = self.begin()
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+        with CaptureQueriesContext(connection) as queries:
+            result=self.finish(options)
+        self.assertEqual(result.status_code,200,result.data)
+        session_sqls = [q['sql'].upper() for q in queries if 'FROM "GT_AUTH_AUTHSESSION"' in q['sql'].upper()]
+        self.assertTrue(any('JOIN' not in sql for sql in session_sqls), session_sqls)
+        for sql in session_sqls:
+            if 'FOR UPDATE' in sql:
+                self.assertNotIn('LEFT OUTER JOIN', sql, sql)
         self.assertFalse(result.data['security']['admin_onboarding_required'])
         self.assertTrue(result.data['security']['admin_access'])
         self.user.refresh_from_db();self.assertFalse(self.user.admin_onboarding_required)

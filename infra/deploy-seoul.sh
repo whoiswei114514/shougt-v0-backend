@@ -181,8 +181,10 @@ cd "$FRONTEND_DIR"
 npm ci --no-audit --no-fund
 NODE_OPTIONS="--max-old-space-size=1536" npm run build
 mkdir -p "$FRONTEND_DIST"
-rm -rf "${FRONTEND_DIST:?}"/*
 cp -a "$FRONTEND_DIR/dist/." "$FRONTEND_DIST/"
+if [[ -d "$FRONTEND_DIST/assets" ]]; then
+  find "$FRONTEND_DIST/assets" -type f -mtime +7 -delete
+fi
 chmod 755 /srv /srv/gt "$FRONTEND_DIR" "$FRONTEND_DIST" "$BACKEND_DIR" "$BACKEND_DIR/staticfiles"
 
 # 9. Automated FIPS + FIDO2+ trust bundle sync from GitHub Action output repo.

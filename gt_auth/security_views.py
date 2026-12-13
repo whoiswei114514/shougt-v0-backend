@@ -429,7 +429,7 @@ class SecurityViewset(GenericViewSet):
                                              request.data.get("credential"), user=request.user)
         with transaction.atomic():
             user = User.objects.select_for_update().select_related("permission").get(pk=request.user.pk)
-            session = AuthSession.objects.select_for_update().select_related("second_credential").get(pk=session.pk)
+            session = AuthSession.objects.select_for_update().get(pk=session.pk)
             from .security_policy import valid_session, suspended, privileged_factors_satisfied
             if (proof.state.get("session_id") != str(session.pk) or proof.state.get("version") != user.version or
                     not valid_session(user, session) or not user.is_currently_active or suspended(user) or not user.is_management or
@@ -647,7 +647,7 @@ class SecurityViewset(GenericViewSet):
         token = str(request.data.get("ticket", ""))
         with transaction.atomic():
             ticket = ImpersonationTicket.objects.select_for_update().select_related(
-                "session__user__permission", "session__credential", "session__second_credential"
+                "session__user__permission"
             ).filter(
                 token_hash=hashlib.sha256(token.encode()).hexdigest(), consumed_at__isnull=True,
                 expires_at__gt=timezone.now(), session__parent_session=request.security_session,
